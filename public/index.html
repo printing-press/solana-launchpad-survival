@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Launchpad Survival — which launchpads' tokens stay liquid?</title>
+<style>
+  :root { --bg:#0b0e14; --card:#141925; --line:#232b3d; --txt:#e8edf6; --mut:#8b96ac;
+          --acc:#4f8cff; --ok:#00d09a; --warn:#ffb454; --bad:#ff5c7a; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt); font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:28px 20px 60px; }
+  .wrap { max-width:1060px; margin:0 auto; }
+  h1 { font-size:26px; letter-spacing:-.02em; }
+  .sub { color:var(--mut); margin:6px 0 22px; }
+  .sub a { color:var(--acc); text-decoration:none; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+  .card .k { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .card .v { font-size:26px; font-weight:700; margin-top:4px; }
+  .card .s { color:var(--mut); font-size:12px; margin-top:2px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:18px; }
+  h2 { font-size:16px; margin-bottom:4px; }
+  .note { color:var(--mut); font-size:13px; margin-bottom:14px; }
+  .lp { margin:10px 0; }
+  .lp .row { display:flex; align-items:baseline; gap:10px; }
+  .lp .name { width:170px; font-weight:600; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lp .track { flex:1; height:22px; background:#0e1320; border-radius:6px; position:relative; overflow:hidden; }
+  .lp .bar7 { position:absolute; left:0; top:0; bottom:0; background:var(--acc); border-radius:6px 0 0 6px; }
+  .lp .bar30 { position:absolute; left:0; top:5px; height:12px; background:var(--ok); border-radius:0 6px 6px 0; }
+  .lp .val { width:210px; font-size:12.5px; color:var(--mut); text-align:right; white-space:nowrap; }
+  .legend { display:flex; gap:18px; font-size:12.5px; color:var(--mut); margin:10px 2px 0; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--mut); font-weight:600; font-size:12px; }
+  .pos { color:var(--ok); } .neg { color:var(--bad); }
+  footer { color:var(--mut); font-size:12.5px; margin-top:8px; }
+  footer a { color:var(--acc); text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Solana Launchpad Survival</h1>
+  <p class="sub">Every Solana launchpad pool tracked from creation — how many still hold real liquidity (≥ <span id="thr"></span>) after 7 and 30 days? Data: <a href="https://docs.coingecko.com/reference/pools-megafilter" target="_blank" rel="noopener">CoinGecko onchain megafilter</a>. Snapshot: <span id="gen"></span>.</p>
+
+  <div class="cards" id="cards"></div>
+
+  <section>
+    <h2>Survival rate by launchpad</h2>
+    <p class="note">Blue bar — share of launched pools still ≥ threshold after 7 days; green — after 30 days. Pools that graduate (e.g. pump.fun → pumpswap) count under their original pool's DEX; see the graduation note below.</p>
+    <div id="lpChart"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--acc)"></span>D7 survival</span>
+      <span><span class="dot" style="background:var(--ok)"></span>D30 survival</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Weekly cohorts — top launchpads</h2>
+    <p class="note">Launched pools per ISO week with D7 / D30 survivors. Weeks younger than 7/30 days are not yet measurable.</p>
+    <div id="weeks"></div>
+  </section>
+
+  <section>
+    <h2>Notable survivors (aged 7–14 days)</h2>
+    <p class="note">Pools launched a week-plus ago that still hold the most liquidity today.</p>
+    <table id="surv"><thead><tr><th>Pool</th><th>Launchpad</th><th>Launched</th><th>Liquidity</th><th>24h vol</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <footer>
+    Methodology: pools crawled from the CoinGecko onchain megafilter (network=solana) in age bands; a pool "survives day N" if its latest snapshot liquidity ≥ threshold. Dust pools first observed &lt;3 days after creation with &lt; <span id="thr2"></span> liquidity are excluded from cohorts.
+    Graduation: successful pump.fun bonding curves migrate to pumpswap — so pump.fun's D7 understates user outcomes; pumpswap rows include graduated tokens. Built for the <a href="https://superteam.fun/earn" target="_blank" rel="noopener">CoinGecko × Superteam Long Tail hackathon</a>. Pool links: <a id="scan" href="https://solscan.io/" target="_blank" rel="noopener">Solscan</a>.
+  </footer>
+</div>
+
+<script>
+fetch('data.json').then(r => r.json()).then(d => {
+  const pct = x => x == null ? '—' : (100 * x).toFixed(x < 0.1 ? 2 : 1) + '%';
+  const usd = x => '$' + Math.round(x).toLocaleString('en-US');
+  document.getElementById('thr').textContent = usd(d.thresholds.survive_reserve_usd);
+  document.getElementById('thr2').textContent = usd(d.thresholds.min_launch_reserve_usd);
+  document.getElementById('gen').textContent = d.generated_at.slice(0, 16).replace('T', ' ') + ' UTC';
+
+  const lps = d.launchpads.filter(l => l.launched_total >= 10);
+  const totLaunched = lps.reduce((s, l) => s + l.launched_total, 0);
+  const tot7 = lps.reduce((s, l) => s + l.survived_d7_total, 0);
+  const tot30 = lps.reduce((s, l) => s + l.survived_d30_total, 0);
+  const best = lps.filter(l => l.d7_rate != null).sort((a, b) => b.d7_rate - a.d7_rate)[0];
+
+  document.getElementById('cards').innerHTML = [
+    card('Pools tracked', totLaunched.toLocaleString('en-US'), lps.length + ' launchpads · 45 days'),
+    card('Alive ≥ threshold', lps.reduce((s, l) => s + l.survived_d7_total + l.survived_d30_total, 0).toLocaleString('en-US') + '*', '*D7 + D30 survivors'),
+    card('Overall D7 survival', pct(tot7 / totLaunched), tot7 + ' of ' + totLaunched + ' pools'),
+    card('Overall D30 survival', pct(tot30 / totLaunched), tot30 + ' pools still liquid after a month'),
+    card('Best launchpad (D7)', best.dex, pct(best.d7_rate) + ' — vs pump.fun ' + pct((lps.find(l => l.dex==='pump-fun')||{}).d7_rate)),
+  ].join('');
+
+  const maxRate = Math.max(...lps.map(l => l.d7_rate || 0), 0.01);
+  document.getElementById('lpChart').innerHTML = lps.map(l => `
+    <div class="lp">
+      <div class="row">
+        <div class="name" title="${l.dex}">${l.dex}</div>
+        <div class="track">
+          <div class="bar7" style="width:${(l.d7_rate || 0) / maxRate * 100}%"></div>
+          <div class="bar30" style="width:${(l.d30_rate || 0) / maxRate * 100}%"></div>
+        </div>
+        <div class="val">D7 ${pct(l.d7_rate)} · D30 ${pct(l.d30_rate)} · ${l.launched_total} launched</div>
+      </div>
+    </div>`).join('');
+
+  const top = lps.slice(0, 5);
+  const weeks = [...new Set(top.flatMap(l => l.weeks.map(w => w.week)))].sort().reverse().slice(0, 8);
+  document.getElementById('weeks').innerHTML = '<table><thead><tr><th>Week</th>' +
+    top.map(l => `<th>${l.dex}</th>`).join('') + '</tr></thead><tbody>' +
+    weeks.map(w => '<tr><td>' + w + '</td>' + top.map(l => {
+      const c = l.weeks.find(x => x.week === w);
+      return '<td>' + (c ? `${c.launched} <span class="${(c.survived_d7||0) > 0 ? 'pos' : 'neg'}">· ${c.survived_d7}✓7d</span>` : '—') + '</td>';
+    }).join('') + '</tr>').join('') + '</tbody></table>';
+
+  document.querySelector('#surv tbody').innerHTML = d.notable_survivors.map(s => {
+    const addr = (s.pool_id || '').replace(/^solana_/, '');
+    const link = addr ? `<a href="https://solscan.io/account/${addr}" target="_blank" rel="noopener" style="color:var(--acc);text-decoration:none">${s.name} ↗</a>` : s.name;
+    return `<tr><td>${link}</td><td>${s.dex}</td><td>${s.created.slice(0, 10)}</td>
+    <td>${usd(s.reserve_usd)}</td><td>${usd(s.volume_h24_usd)}</td></tr>`;
+  }).join('');
+});
+
+function card(k, v, s) {
+  return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+}
+</script>
+</body>
+</html>
