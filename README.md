@@ -46,11 +46,23 @@ Re-running `fetcher.py` daily adds snapshots; survival is recomputed from the la
 | `public/index.html` | Single-file dashboard (vanilla JS + CSS, no build step) |
 | `public/data.json` | Latest computed dataset (regenerable; not hand-edited) |
 
+## How CoinGecko API is used
+
+The CoinGecko Pro API is the **only** data source. `fetcher.py` calls `/onchain/pools/megafilter` with `networks=solana`, age-band filters (`pool_created_hour_min`/`_max`), `sort=pool_created_at_desc` and `include=dex`, storing `pool_created_at`, `reserve_in_usd`, `volume_usd.h24`, `fdv_usd`, transaction counts and the DEX relationship for every pool. `analyze.py` turns those raw snapshots into cohort survival statistics — the entire dashboard is derived from these fields. Market data shown is attributed to the CoinGecko API per their [attribution guide](https://brand.coingecko.com/resources/attribution-guide).
+
+## How Solana is used
+
+The dataset **is** Solana onchain state: every row is a Solana DEX pool (program account) with its liquidity and volume as reported through the CoinGecko onchain indexer. The product's entire subject matter is the Solana launchpad ecosystem — pump.fun bonding-curve graduation into pumpswap, Raydium Launchlab/CLMM, Meteora variants — and each notable survivor links to its [Solscan](https://solscan.io) account page for onchain verification.
+
+## Screenshots
+
+![Dashboard — survival by launchpad](screenshots/dashboard.png)
+
 ## Data & methodology notes
 
-- Source: CoinGecko Pro API `/onchain/pools/megafilter` (`networks=solana`, age-band filters, `sort=pool_created_at_desc`, `include=dex`), pool attributes (`reserve_in_usd`, `volume_usd.h24`, `pool_created_at`, …).
+- Source: CoinGecko Pro API `/onchain/pools/megafilter` (`networks=solana`, age-band filters, `sort=pool_created_at_desc`, `include=dex`), pool attributes (`reserve_in_usd`, `volume_usd.h24`, `pool_created_at`, …). Data © CoinGecko API.
 - Thresholds are explicit on the page and in the data: survival = liquidity ≥ $10,000; pools first observed <3 days after creation with <$1,000 are excluded as dust.
-- The API key is read from the `CG_API_KEY` environment variable only and never stored in the repo.
+- The API key is read from the `CG_API_KEY` environment variable only (see `.env.example`) and never stored in the repo.
 
 ## Solana integration
 
